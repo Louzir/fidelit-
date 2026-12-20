@@ -42,14 +42,20 @@ textarea{width:100%}
 .npb{background:#fff;border-radius:16px;width:min(340px,100%);max-height:65vh;overflow:auto;padding:14px;box-shadow:0 18px 40px #0004}.ni{padding:10px 0;border-bottom:1px solid var(--ln)}.ni p{margin:4px 0}
 /* plusieurs cartes : on glisse de l'une à l'autre */
 .deck{max-width:380px;margin:28px auto 6px;position:relative}
-.sc{display:flex;align-items:flex-start;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 14px 34px;margin:0 -14px;scroll-padding:0 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
-.sc::-webkit-scrollbar{display:none}.sc>.card{flex:0 0 100%;margin:0;scroll-snap-align:center;box-shadow:0 10px 22px #0003}
+.sc{display:flex;align-items:stretch;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 14px 34px;margin:0 -14px;scroll-padding:0 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.sc::-webkit-scrollbar{display:none}.sc>.card{flex:0 0 100%;margin:0;scroll-snap-align:center;box-shadow:0 10px 22px #0003;display:flex;flex-direction:column}
+.sc>.card .qr{margin-top:auto}.sc>.card .tag{align-self:flex-start}.sc>.card .rw{min-height:62px}
+/* petit mouvement automatique : montre au client qu'il y a une autre carte à côté */
+.sc.nudge>.card{animation:nd 1.4s cubic-bezier(.45,0,.25,1) 2}
+@keyframes nd{0%,100%{transform:translateX(0)}45%{transform:translateX(-64px)}}
+@media(prefers-reduced-motion:reduce){.sc.nudge>.card{animation:none}}
 .pg{display:flex;justify-content:center;gap:6px;margin:-20px 0 4px}.pg i{width:8px;height:8px;border-radius:4px;background:var(--ln);cursor:pointer;transition:width .2s}.pg i.on{background:var(--b2);width:20px}
 .tag{display:inline-block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;background:var(--a);color:var(--b1);border-radius:20px;padding:3px 10px;margin:0 0 10px}
 .card.snow:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.75;background-image:radial-gradient(2px 2px at 20px 30px,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 70px 80px,#fff 50%,transparent 51%),radial-gradient(2.5px 2.5px at 110px 20px,#fffc 50%,transparent 51%),radial-gradient(1.5px 1.5px at 150px 110px,#fff 50%,transparent 51%),radial-gradient(2px 2px at 45px 140px,#fffb 50%,transparent 51%);background-size:180px 160px;animation:sn 14s linear infinite}
 @keyframes sn{to{background-position:30px 160px}}@media(prefers-reduced-motion:reduce){.card.snow:before{animation:none}}
 .th{outline:3px solid transparent;outline-offset:2px}.th.sel{outline-color:var(--a)}
-#msg{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#2a1b2e;color:#fff;padding:10px 16px;border-radius:12px;display:none}
+.svb{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0;margin:-6px 0 6px;display:flex;justify-content:flex-end;box-shadow:0 8px 10px -10px #0003}
+#msg{position:fixed;z-index:20;bottom:20px;left:50%;transform:translateX(-50%);background:#2a1b2e;color:#fff;padding:10px 16px;border-radius:12px;display:none}
 </style></head><body>
 <div id="app"></div><div id="msg" role="status"></div>
 <script>
@@ -73,18 +79,22 @@ const bellBtn=c=>`<button class="bell" id="bl" aria-label="Notifications"><svg v
 function cardHTML(c,g,o){const n=o.full?g.need:o.cur;let s='';for(let i=0;i<g.need;i++)s+=`<i class="${i<n?'on':''}">${esc(g.icon)}</i>`;const u=untilClient(g);
 return `<div class="card${o.full?' full':''}${g.deco=='snow'?' snow':''}"><div class="hd ${g.logoPos=='top'?'tp':''}">${g.logo?`<img src="${esc(g.logo)}" alt="">`:''}<div><div class="serif" style="font-size:28px">${esc(g.shop)}</div><div style="opacity:.7">${esc(g.cardTitle)}</div></div></div>
 ${o.full||o.total>1?`<span class="tag">${o.full?'🎁 Carte complète':'Carte en cours'}</span>`:''}<div class="dots">${s}</div>
-<p>${n} / ${g.need}${o.total>1?` <small style="opacity:.7">· carte ${o.i} sur ${o.total}</small>`:''}</p>${o.full?`<div class="rw">🎁 ${esc(g.reward)}${u?`<br><small>Valable jusqu'au ${fd(u)}</small>`:''}<br><small>Présentez cette carte en caisse</small></div>`:''}
+<p>${n} / ${g.need}${o.total>1?` <small style="opacity:.7">· carte ${o.i} sur ${o.total}</small>`:''}</p>${o.full?`<div class="rw">🎁 ${esc(g.reward)}${u?`<br><small>Valable jusqu'au ${fd(u)}</small>`:''}<br><small>Présentez cette carte en caisse</small></div>`:`<div class="rw" style="background:#ffffff14">Plus que <b>${g.need-n}</b> tampon${g.need-n>1?'s':''} pour votre récompense<br><small>🎁 ${esc(g.reward)}</small></div>`}
 <div class="qr"></div><div style="text-align:center;opacity:.85">${esc(c.name)} · ${c.id}</div></div>`}
 // Toutes les cartes du client : les cartes complètes d'abord, puis la carte en cours (si le programme est ouvert)
 function deckHTML(c,g){const rw=+c.reward||0,cards=[];for(let i=0;i<rw;i++)cards.push({full:1});
-  if(g.open)cards.push({cur:Math.max(0,(+c.stamps||0)-rw*g.need)});const T=cards.length;
+  const cur=Math.max(0,(+c.stamps||0)-rw*g.need);
+  if(g.open&&(!rw||cur>0))cards.push({cur});const T=cards.length;   // nouvelle carte seulement s'il y a des tampons en plus de la récompense
   return `<div class="deck">${bellBtn(c)}<div class="sc" id="sc">${cards.map((o,i)=>cardHTML(c,g,{...o,i:i+1,total:T})).join('')}</div>${T>1?`<div class="pg" id="pg">${cards.map((_,i)=>`<i data-k="${i}" class="${i?'':'on'}"></i>`).join('')}</div><p class="ft" style="opacity:.6;font-size:13px;margin-top:4px">← Glissez pour voir vos ${T} cartes →</p>`:''}</div>`}
 let deckI=0;
 function deckBind(){const sc=$('#sc'),pg=$('#pg');if(!sc)return;const W=()=>sc.children[0].offsetWidth+14,N=sc.children.length;
   const mark=i=>{deckI=i;if(pg)[...pg.children].forEach((d,k)=>d.classList.toggle('on',k==i))};
   const i0=Math.min(deckI,N-1);if(i0>0){sc.scrollLeft=i0*W()}mark(i0);   // garde la carte affichée lors du rafraîchissement
   sc.onscroll=()=>mark(Math.max(0,Math.min(N-1,Math.round(sc.scrollLeft/W()))));
-  if(pg)pg.onclick=e=>{const k=e.target.dataset.k;if(k!=null)sc.scrollTo({left:k*W(),behavior:'smooth'})}}
+  if(pg)pg.onclick=e=>{if(deckBind.stop)deckBind.stop();const k=e.target.dataset.k;if(k!=null)sc.scrollTo({left:k*W(),behavior:'smooth'})};
+  if(N>1&&!deckBind.done&&deckI==0){deckBind.done=1;const stop=()=>{clearTimeout(deckBind.t);sc.classList.remove('nudge')};deckBind.stop=stop;
+    deckBind.t=setTimeout(()=>{sc.classList.add('nudge');sc.addEventListener('animationend',e=>{if(e.target==sc.lastElementChild)stop()})},900);
+    sc.addEventListener('pointerdown',stop,{once:true});if(pg)pg.addEventListener('pointerdown',stop,{once:true})}}
 const QR='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js',H5='https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js',LB={};
 const lib=u=>LB[u]||(LB[u]=new Promise((ok,ko)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>{delete LB[u];ko('Connexion faible : rechargez la page')};document.head.appendChild(s)}));
 async function qr(id){await lib(QR);document.querySelectorAll('.qr').forEach(el=>{el.innerHTML='';new QRCode(el,{text:id,width:118,height:118,colorDark:'#2a1b2e',colorLight:'#fff'})})}
@@ -120,7 +130,7 @@ async function admin(){
   let L;try{L=await call({a:'hello',base:location.origin+location.pathname})}
   catch(e){if(SESS){app.innerHTML=`<div class="wrap" style="max-width:360px;margin-top:20vh"><p>⚠️ ${esc(e)}</p><button class="p" id="rt">Réessayer</button></div>`;$('#rt').onclick=admin}return}
   app.innerHTML=`<div class="wrap"><h1 class="serif" style="margin:4px 0 12px">${esc(G.shop)}${G.open?'':' <small style="font-size:14px">⛔ clôturé</small>'}</h1>
-  <nav>${[['scan','Scanner'],['cl','Clients'],['st','Stats'],['hi','Historique'],['no','Notifications'],['cf','Réglages']].map(([k,t])=>`<button data-t="${k}">${t}</button>`).join('')}</nav>${L.weak?'<div class="box" style="border-color:#c33">🔒 Votre PIN est trop court : choisissez un PIN d\'au moins 6 chiffres dans Réglages.</div>':''}${L.ver>=6?'':'<div class="box" style="border-color:#c33">⚠️ Le backend (Code.gs) n\'est pas à jour : Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version → Déployer.</div>'}<div id="tab"></div></div>`;
+  <nav>${[['scan','Scanner'],['cl','Clients'],['st','Stats'],['hi','Historique'],['no','Notifications'],['cf','Réglages']].map(([k,t])=>`<button data-t="${k}">${t}</button>`).join('')}</nav>${L.weak?'<div class="box" style="border-color:#c33">🔒 Votre PIN est trop court : Réglages → « Code PIN et connexion » → choisissez un PIN d\'au moins 6 chiffres.</div>':''}${L.ver>=6?'':'<div class="box" style="border-color:#c33">⚠️ Le backend (Code.gs) n\'est pas à jour : Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version → Déployer.</div>'}<div id="tab"></div></div>`;
   document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));loadLC();tab('scan');
 }
 function login(err){
@@ -274,8 +284,8 @@ let lg='';
 function tCf(){
   lg=G.logo||'';const ft=G.foot||{};
   const F=[['shop','Nom de la boutique'],['appName','Nom de l\'app sur l\'écran d\'accueil (vide = nom de la boutique)'],['cardTitle','Titre de la carte'],['need','Tampons pour une récompense','number'],['reward','Récompense'],
-  ['mode','Après utilisation','select'],['icon','Icône du tampon'],['accent','Couleur d\'accent','color'],['bg1','Fond de carte (début)','color'],['bg2','Fond de carte (fin)','color'],['pin','Nouveau PIN : 6 caractères minimum (vide = inchangé)','password']];
-  $('#tab').innerHTML=`<div class="box"><b>Thèmes prêts</b><div class="row" style="margin:8px 0 14px">${THEMES.map((t,i)=>`<button class="th${t[1]==G.accent&&t[2]==G.bg1&&t[3]==G.bg2?' sel':''}" data-th="${i}" style="background:linear-gradient(135deg,${t[2]},${t[3]});color:${t[1]};border:0">${t[0]}</button>`).join('')}</div>
+  ['mode','Après utilisation','select'],['icon','Icône du tampon'],['accent','Couleur d\'accent','color'],['bg1','Fond de carte (début)','color'],['bg2','Fond de carte (fin)','color']];
+  $('#tab').innerHTML=`<div class="svb"><button class="p" id="sv">💾 Enregistrer les réglages</button></div><div class="box"><b>Thèmes prêts</b><div class="row" style="margin:8px 0 14px">${THEMES.map((t,i)=>`<button class="th${t[1]==G.accent&&t[2]==G.bg1&&t[3]==G.bg2?' sel':''}" data-th="${i}" style="background:linear-gradient(135deg,${t[2]},${t[3]});color:${t[1]};border:0">${t[0]}</button>`).join('')}</div>
   <div class="f"><label><input type="checkbox" id="c_deco" ${G.deco=='snow'?'checked':''}> Neige ❄ sur la carte (décor de Noël)</label></div>
   ${F.map(([k,l,t])=>`<div class="f"><label>${l}</label>${t=='select'?`<select id="c_${k}"><option value="carry">Garder l'excédent de tampons</option><option value="zero">Remettre à zéro</option></select>`:`<input id="c_${k}" type="${t||'text'}" value="${k=='pin'?'':esc(G[k])}">`}</div>`).join('')}</div>
   <div class="box"><b>Programme</b>
@@ -289,8 +299,10 @@ function tCf(){
   <div class="f"><label>Position sur la carte</label><select id="c_logoPos"><option value="left">À côté du nom</option><option value="top">Au-dessus, centré</option></select></div></div>
   <div class="box"><b>Pied de page de la carte</b><p><small>Cochez ce qui doit s'afficher chez le client.</small></p>
   ${FT.map(([k,l])=>`<div class="f"><label><input type="checkbox" id="s_${k}" ${ft[k]&&ft[k].on?'checked':''}> ${l}</label>${k=='rules'?`<textarea id="f_${k}" rows="4">${esc(ft[k]&&ft[k].v)}</textarea>`:`<input id="f_${k}" value="${esc(ft[k]&&ft[k].v)}">`}</div>`).join('')}</div>
-  <button class="p" id="sv">Enregistrer</button>
-  <div class="box" style="margin-top:18px"><b>Cet appareil</b><p><small>Le dashboard reste connecté sur cet appareil. Changer le PIN déconnecte tous les autres appareils.</small></p><button id="lo">Se déconnecter</button></div>
+  <div class="box" style="margin-top:18px"><b>🔒 Code PIN et connexion</b><p><small>Le PIN sert à ouvrir le dashboard. 6 chiffres minimum. Le changer déconnecte tous les autres appareils (caisse, téléphones).</small></p>
+  <div class="f"><label>Nouveau PIN</label><input id="np1" type="password" inputmode="numeric" autocomplete="new-password"></div>
+  <div class="f"><label>Confirmer le nouveau PIN</label><input id="np2" type="password" inputmode="numeric" autocomplete="new-password"></div>
+  <div class="row"><button class="p" id="pc">Changer le PIN</button><button id="lo">Se déconnecter de cet appareil</button></div></div>
   <div class="box" style="border-color:#c33;margin-top:18px"><b>Remise à zéro (après les tests)</b><p><small>Efface les statistiques et l'historique (et les notifications). Les clients et les réglages restent, sauf si vous choisissez « Tout effacer ».</small></p>
   <div class="row"><button id="rz1">Effacer historique et stats</button><button id="rz2" style="border-color:#c33">Tout effacer (clients inclus)</button></div></div>`;
   $('#c_mode').value=G.mode;$('#c_logoPos').value=G.logoPos||'left';
@@ -310,10 +322,13 @@ function tCf(){
     if(r.length>=40000){const x=c.getContext('2d');x.globalCompositeOperation='destination-over';x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);r=c.toDataURL('image/jpeg',.85)}
     lg=r;lp()};im.src=URL.createObjectURL(f)};
   $('#lgx').onclick=()=>{lg='';lp()};
-  $('#sv').onclick=async()=>{const c={};F.forEach(([k,,t])=>{let v=$('#c_'+k).value;if(t=='number')v=+v;if(k=='pin'&&!v)return;c[k]=v});
+  $('#pc').onclick=async()=>{const a=$('#np1').value.trim(),b=$('#np2').value.trim();
+    if(a.length<6)return toast('Le PIN doit contenir au moins 6 caractères');if(a!==b)return toast('Les deux PIN ne sont pas identiques');
+    if(!confirm('Changer le PIN ? Les autres appareils devront se reconnecter avec le nouveau PIN.'))return;
+    const x=$('#pc');x.disabled=true;try{const r=await call({a:'save',cfg:{pin:a}});if(r.sess)setSess(r.sess);$('#np1').value=$('#np2').value='';toast('✅ Nouveau PIN actif')}catch(e){toast(e)}x.disabled=false};
+  $('#sv').onclick=async()=>{const c={};F.forEach(([k,,t])=>{let v=$('#c_'+k).value;if(t=='number')v=+v;c[k]=v});
     c.logo=lg;c.logoPos=$('#c_logoPos').value;c.dtPerStamp=+$('#c_dtPerStamp').value||10;c.endDate=$('#c_endDate').value;c.graceDays=+$('#c_graceDays').value||0;c.closed=$('#c_closed').checked;c.deco=$('#c_deco').checked?'snow':'';c.closedTitle=$('#c_closedTitle').value;c.closedMsg=$('#c_closedMsg').value;c.foot={};FT.forEach(([k])=>c.foot[k]={v:$('#f_'+k).value.trim(),on:$('#s_'+k).checked});
-    if(c.pin&&c.pin.length<6)return toast('Le PIN doit contenir au moins 6 caractères');
-    try{const r=await call({a:'save',cfg:c});if(r.sess)setSess(r.sess);toast(c.pin?'Réglages enregistrés · nouveau PIN actif':'Réglages enregistrés');tCf()}catch(e){toast(e)}};
+    const x=$('#sv');x.disabled=true;try{await call({a:'save',cfg:c});toast('✅ Réglages enregistrés');tCf()}catch(e){toast(e);x.disabled=false}};
 }
 async function tSt(){
   const my=tk;
@@ -369,12 +384,15 @@ function insBind(){const a=$('#ia'),i=$('#ii');if(!a)return;
   i.onclick=()=>sheet('iPhone',['Ouvrez cette page dans Safari','Touchez le bouton Partager ⬆️ (en bas de l\'écran)','Choisissez « Sur l\'écran d\'accueil »','Touchez Ajouter, puis ouvrez la carte depuis l\'icône'],navigator.share?()=>navigator.share({title:document.title,url:location.href}).catch(()=>{}):null)}
 let bk='';
 async function brand(g){
-  const nm=g.appName||g.shop,k=[nm,g.bg1].join('|');if(k==bk)return;bk=k;
+  const nm=g.appName||g.shop,k=[nm,g.bg1,String(g.logo||'').length,String(g.logo||'').slice(-40)].join('|');if(k==bk)return;bk=k;
   document.title=nm;{let t=document.querySelector('meta[name=apple-mobile-web-app-title]');if(!t){t=document.createElement('meta');t.name='apple-mobile-web-app-title';document.head.appendChild(t)}t.content=nm}const tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=g.bg1;
   const set=(rel,href,type)=>{let l=document.querySelector(`link[rel="${rel}"]`);if(!l){l=document.createElement('link');l.rel=rel;document.head.appendChild(l)}l.href=href;if(type)l.type=type};
   // Icônes dédiées à la carte fidélité (dossier icons/ sur GitHub), différentes de celles du site web
   const U=x=>new URL('icons/'+x,location.href).href,f=U('favicon-64.png'),a=U('apple-touch-icon.png'),i1=U('icon-192.png'),i2=U('icon-512.png');
   set('icon',f,'image/png');set('apple-touch-icon',a);
+  // Logo des Réglages gardé sur le téléphone : le service worker l'affiche dans les notifications Android
+  if(window.caches&&new URLSearchParams(location.search).has('c')){try{const c=await caches.open('dyn'),u=new URL('logo-boutique',location.href).href;
+    if(g.logo){const bl=await (await fetch(g.logo)).blob();await c.put(u,new Response(bl,{headers:{'content-type':bl.type||'image/png'}}))}else await c.delete(u)}catch(e){}}
   if(/Android/i.test(navigator.userAgent)&&window.caches){try{const c=await caches.open('dyn');  // manifeste Android (nom + icônes fidélité) servi par le service worker
     await c.put(new URL('manifest.json',location.href).href,new Response(JSON.stringify({name:nm,short_name:nm,id:'./?src=app',start_url:'./?src=app',scope:'./',display:'standalone',orientation:'portrait',background_color:g.bg1,theme_color:g.bg1,
       icons:[{src:i1,sizes:'192x192',type:'image/png',purpose:'any'},{src:i2,sizes:'512x512',type:'image/png',purpose:'any maskable'}]}),{headers:{'content-type':'application/manifest+json'}}))}catch(e){}}
