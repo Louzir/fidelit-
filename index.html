@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#2a1b2e">
 <title>Carte privilège</title>
+<link rel="icon" href="icons/favicon.ico" sizes="any"><link rel="icon" type="image/png" href="icons/favicon-64.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Jost:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
@@ -39,6 +40,15 @@ textarea{width:100%}
 .card .hd:not(.tp){padding-right:44px}.card .hd.tp{padding:0 44px}
 #np{position:fixed;inset:0;z-index:8;background:#0004;display:flex;align-items:flex-start;justify-content:flex-end;padding:calc(env(safe-area-inset-top) + 64px) 14px 0}
 .npb{background:#fff;border-radius:16px;width:min(340px,100%);max-height:65vh;overflow:auto;padding:14px;box-shadow:0 18px 40px #0004}.ni{padding:10px 0;border-bottom:1px solid var(--ln)}.ni p{margin:4px 0}
+/* plusieurs cartes : on glisse de l'une à l'autre */
+.deck{max-width:380px;margin:28px auto 6px;position:relative}
+.sc{display:flex;align-items:flex-start;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 14px 34px;margin:0 -14px;scroll-padding:0 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.sc::-webkit-scrollbar{display:none}.sc>.card{flex:0 0 100%;margin:0;scroll-snap-align:center;box-shadow:0 10px 22px #0003}
+.pg{display:flex;justify-content:center;gap:6px;margin:-20px 0 4px}.pg i{width:8px;height:8px;border-radius:4px;background:var(--ln);cursor:pointer;transition:width .2s}.pg i.on{background:var(--b2);width:20px}
+.tag{display:inline-block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;background:var(--a);color:var(--b1);border-radius:20px;padding:3px 10px;margin:0 0 10px}
+.card.snow:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.75;background-image:radial-gradient(2px 2px at 20px 30px,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 70px 80px,#fff 50%,transparent 51%),radial-gradient(2.5px 2.5px at 110px 20px,#fffc 50%,transparent 51%),radial-gradient(1.5px 1.5px at 150px 110px,#fff 50%,transparent 51%),radial-gradient(2px 2px at 45px 140px,#fffb 50%,transparent 51%);background-size:180px 160px;animation:sn 14s linear infinite}
+@keyframes sn{to{background-position:30px 160px}}@media(prefers-reduced-motion:reduce){.card.snow:before{animation:none}}
+.th{outline:3px solid transparent;outline-offset:2px}.th.sel{outline-color:var(--a)}
 #msg{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#2a1b2e;color:#fff;padding:10px 16px;border-radius:12px;display:none}
 </style></head><body>
 <div id="app"></div><div id="msg" role="status"></div>
@@ -46,22 +56,38 @@ textarea{width:100%}
 const API='https://script.google.com/macros/s/AKfycbzd3vdAAnlGCk0s5-9kVnMyoIV7evWFKAPA_bzfoH9hYnnVgA-_bPfqW97iTNMOkcofvQ/exec'; // URL du déploiement Web App (…/exec)
 const $=s=>document.querySelector(s),app=$('#app');
 if(/Android/i.test(navigator.userAgent)){const l=document.createElement('link');l.rel='manifest';l.href='manifest.json';document.head.appendChild(l)}
-let G,PIN=sessionStorage.pin||'',scn;
+let G,SESS=(()=>{try{return localStorage.adm||''}catch(e){return ''}})(),scn;
+const setSess=t=>{SESS=t;try{if(t)localStorage.adm=t;else localStorage.removeItem('adm')}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fd=d=>d?new Date(d).toLocaleDateString('fr-FR'):'';
 let tmo;const toast=(t,ms=2600)=>{const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(tmo);tmo=setTimeout(()=>m.style.display='none',ms)};
-async function call(o){const r=await fetch(API,{method:'POST',body:JSON.stringify({pin:PIN,...o})});const j=await r.json();if(j.error)throw j.error;if(j.g)theme(j.g);return j}
+async function call(o){const r=await fetch(API,{method:'POST',body:JSON.stringify({sess:SESS,...o})});const j=await r.json();
+  if(j.error=='SESSION'){setSess('');stopScan();login('Session expirée : entrez à nouveau le PIN.');throw 'Session expirée'}
+  if(j.error)throw j.error;if(j.g)theme(j.g);return j}
 function theme(g){G=g;const s=document.documentElement.style;s.setProperty('--a',g.accent);s.setProperty('--b1',g.bg1);s.setProperty('--b2',g.bg2);brand(g)}
-const untilClient=g=>g.until?new Date(g.until):(g.endDate?new Date(new Date(g.endDate+'T23:59:59').getTime()+(+g.graceDays||30)*864e5):null);
+const untilClient=g=>g.until?new Date(g.until):(g.endDate?new Date(new Date(g.endDate+'T23:59:59').getTime()+(g.graceDays===''||g.graceDays==null?30:+g.graceDays)*864e5):null);
 let NT=[];const seen=id=>{try{return localStorage['seen_'+id]||''}catch(e){return ''}};
 const fdt=d=>new Date(d).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
-function cardHTML(c,g){let s='';for(let i=0;i<g.need;i++)s+=`<i class="${i<c.stamps?'on':''}">${esc(g.icon)}</i>`;
-return `<div class="card"><button class="bell" id="bl" aria-label="Notifications"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${NT[0]&&NT[0].d>seen(c.id)?'<i></i>':''}</button><div class="hd ${g.logoPos=='top'?'tp':''}">${g.logo?`<img src="${esc(g.logo)}" alt="">`:''}<div><div class="serif" style="font-size:28px">${esc(g.shop)}</div><div style="opacity:.7">${esc(g.cardTitle)}</div></div></div><div class="dots">${s}</div>
-<p>${Math.min(c.stamps,g.need)} / ${g.need}</p>${c.reward?`<div class="rw">🎁 ${esc(g.reward)}${untilClient(g)?`<br><small>Valable jusqu'au ${fd(untilClient(g))}</small>`:''}</div>`:''}
-<div class="qr" id="qr"></div><div style="text-align:center;opacity:.85">${esc(c.name)} · ${c.id}</div></div>`}
+const bellBtn=c=>`<button class="bell" id="bl" aria-label="Notifications"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${NT[0]&&NT[0].d>seen(c.id)?'<i></i>':''}</button>`;
+// Une carte : o.full = carte complète (récompense), sinon carte en cours avec o.cur tampons
+function cardHTML(c,g,o){const n=o.full?g.need:o.cur;let s='';for(let i=0;i<g.need;i++)s+=`<i class="${i<n?'on':''}">${esc(g.icon)}</i>`;const u=untilClient(g);
+return `<div class="card${o.full?' full':''}${g.deco=='snow'?' snow':''}"><div class="hd ${g.logoPos=='top'?'tp':''}">${g.logo?`<img src="${esc(g.logo)}" alt="">`:''}<div><div class="serif" style="font-size:28px">${esc(g.shop)}</div><div style="opacity:.7">${esc(g.cardTitle)}</div></div></div>
+${o.full||o.total>1?`<span class="tag">${o.full?'🎁 Carte complète':'Carte en cours'}</span>`:''}<div class="dots">${s}</div>
+<p>${n} / ${g.need}${o.total>1?` <small style="opacity:.7">· carte ${o.i} sur ${o.total}</small>`:''}</p>${o.full?`<div class="rw">🎁 ${esc(g.reward)}${u?`<br><small>Valable jusqu'au ${fd(u)}</small>`:''}<br><small>Présentez cette carte en caisse</small></div>`:''}
+<div class="qr"></div><div style="text-align:center;opacity:.85">${esc(c.name)} · ${c.id}</div></div>`}
+// Toutes les cartes du client : les cartes complètes d'abord, puis la carte en cours (si le programme est ouvert)
+function deckHTML(c,g){const rw=+c.reward||0,cards=[];for(let i=0;i<rw;i++)cards.push({full:1});
+  if(g.open)cards.push({cur:Math.max(0,(+c.stamps||0)-rw*g.need)});const T=cards.length;
+  return `<div class="deck">${bellBtn(c)}<div class="sc" id="sc">${cards.map((o,i)=>cardHTML(c,g,{...o,i:i+1,total:T})).join('')}</div>${T>1?`<div class="pg" id="pg">${cards.map((_,i)=>`<i data-k="${i}" class="${i?'':'on'}"></i>`).join('')}</div><p class="ft" style="opacity:.6;font-size:13px;margin-top:4px">← Glissez pour voir vos ${T} cartes →</p>`:''}</div>`}
+let deckI=0;
+function deckBind(){const sc=$('#sc'),pg=$('#pg');if(!sc)return;const W=()=>sc.children[0].offsetWidth+14,N=sc.children.length;
+  const mark=i=>{deckI=i;if(pg)[...pg.children].forEach((d,k)=>d.classList.toggle('on',k==i))};
+  const i0=Math.min(deckI,N-1);if(i0>0){sc.scrollLeft=i0*W()}mark(i0);   // garde la carte affichée lors du rafraîchissement
+  sc.onscroll=()=>mark(Math.max(0,Math.min(N-1,Math.round(sc.scrollLeft/W()))));
+  if(pg)pg.onclick=e=>{const k=e.target.dataset.k;if(k!=null)sc.scrollTo({left:k*W(),behavior:'smooth'})}}
 const QR='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js',H5='https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js',LB={};
-const lib=u=>LB[u]||(LB[u]=new Promise((ok,ko)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=ko;document.head.appendChild(s)}));
-async function qr(id){await lib(QR);const el=$('#qr');if(!el)return;el.innerHTML='';new QRCode(el,{text:id,width:118,height:118,colorDark:'#2a1b2e',colorLight:'#fff'})}
+const lib=u=>LB[u]||(LB[u]=new Promise((ok,ko)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>{delete LB[u];ko('Connexion faible : rechargez la page')};document.head.appendChild(s)}));
+async function qr(id){await lib(QR);document.querySelectorAll('.qr').forEach(el=>{el.innerHTML='';new QRCode(el,{text:id,width:118,height:118,colorDark:'#2a1b2e',colorLight:'#fff'})})}
 
 /* ---------- Vue client ---------- */
 function bellBind(id){const h=document.querySelector('.hd');if(h){let n=0;h.onclick=()=>{if(++n>=5){n=0;pdg(id)}}}
@@ -72,14 +98,14 @@ function bellBind(id){const h=document.querySelector('.hd');if(h){let n=0;h.oncl
     document.body.appendChild(p);$('#npx').onclick=()=>p.remove();p.onclick=e=>{if(e.target==p)p.remove()};
     if(NT[0])try{localStorage['seen_'+id]=NT[0].d}catch(e){}const d=b.querySelector('i');if(d)d.remove()}}
 function view(c,g){
-  if(g.open)return cardHTML({...c,exp:''},g)+footHTML(g)+insHTML();
+  if(g.open)return deckHTML(c,g)+footHTML(g)+insHTML();
   const lim=new Date(g.until);
-  if(c.reward&&lim>new Date())return `<div class="ft"><div class="box" style="margin:16px 0 0">⏳ <b>${esc(g.closedTitle)}</b><br>Votre récompense reste utilisable jusqu'au <b>${fd(lim)}</b>.</div></div>`+cardHTML({...c,exp:lim.toISOString()},g)+`<p class="ft" style="white-space:pre-line">${esc(g.closedMsg)}</p>`+footHTML(g);
+  if(c.reward&&lim>new Date())return `<div class="ft"><div class="box" style="margin:16px 0 0">⏳ <b>${esc(g.closedTitle)}</b><br>${c.reward>1?'Vos '+c.reward+' récompenses restent utilisables':'Votre récompense reste utilisable'} jusqu'au <b>${fd(lim)}</b>.</div></div>`+deckHTML(c,g)+`<p class="ft" style="white-space:pre-line">${esc(g.closedMsg)}</p>`+footHTML(g);
   return `<div class="wrap" style="text-align:center;max-width:420px;margin-top:8vh"><div class="hd tp">${g.logo?`<img src="${esc(g.logo)}" alt="">`:''}<div class="serif" style="font-size:28px">${esc(g.shop)}</div></div><h1 class="serif">${esc(g.closedTitle)}</h1><p style="white-space:pre-line">${esc(g.closedMsg)}</p></div>`+footHTML(g)}
 async function showCard(id){
   try{localStorage.lastCard=id}catch(e){}
   let last='';
-  const paint=j=>{last=JSON.stringify(j);theme(j.g);NT=j.n||[];app.innerHTML=view(j.c,j.g);qr(j.c.id);insBind();bellBind(j.c.id);initPush(j.c.id)};
+  const paint=j=>{last=JSON.stringify(j);theme(j.g);NT=j.n||[];app.innerHTML=view(j.c,j.g);deckBind();qr(j.c.id);insBind();bellBind(j.c.id);initPush(j.c.id)};
   try{paint(JSON.parse(localStorage['cd_'+id]))}catch(e){app.innerHTML='<div class="wrap"><p style="text-align:center;opacity:.6">Chargement…</p></div>'}
   const draw=async()=>{try{const j=await call({a:'card',id});try{localStorage['cd_'+id]=JSON.stringify(j)}catch(e){}if(JSON.stringify(j)!=last)paint(j)}
     catch(e){if(!app.querySelector('.card'))app.innerHTML=`<div class="wrap"><p>${esc(e)}</p></div>`}};
@@ -90,16 +116,18 @@ async function showCard(id){
 
 /* ---------- Dashboard ---------- */
 async function admin(){
-  if(!PIN)return login();
-  let L;try{L=await call({a:'login',base:location.origin+location.pathname})}catch(e){PIN='';sessionStorage.pin='';return login(e)}
+  if(!SESS)return login();
+  let L;try{L=await call({a:'hello',base:location.origin+location.pathname})}
+  catch(e){if(SESS){app.innerHTML=`<div class="wrap" style="max-width:360px;margin-top:20vh"><p>⚠️ ${esc(e)}</p><button class="p" id="rt">Réessayer</button></div>`;$('#rt').onclick=admin}return}
   app.innerHTML=`<div class="wrap"><h1 class="serif" style="margin:4px 0 12px">${esc(G.shop)}${G.open?'':' <small style="font-size:14px">⛔ clôturé</small>'}</h1>
-  <nav>${[['scan','Scanner'],['cl','Clients'],['st','Stats'],['hi','Historique'],['no','Notifications'],['cf','Réglages']].map(([k,t])=>`<button data-t="${k}">${t}</button>`).join('')}</nav>${L.ver>=4?'':'<div class="box" style="border-color:#c33">⚠️ Le backend (Code.gs) n\'est pas à jour : Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version → Déployer.</div>'}<div id="tab"></div></div>`;
+  <nav>${[['scan','Scanner'],['cl','Clients'],['st','Stats'],['hi','Historique'],['no','Notifications'],['cf','Réglages']].map(([k,t])=>`<button data-t="${k}">${t}</button>`).join('')}</nav>${L.weak?'<div class="box" style="border-color:#c33">🔒 Votre PIN est trop court : choisissez un PIN d\'au moins 6 chiffres dans Réglages.</div>':''}${L.ver>=6?'':'<div class="box" style="border-color:#c33">⚠️ Le backend (Code.gs) n\'est pas à jour : Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version → Déployer.</div>'}<div id="tab"></div></div>`;
   document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));loadLC();tab('scan');
 }
 function login(err){
   app.innerHTML=`<div class="wrap" style="max-width:360px;margin-top:20vh"><h1 class="serif">Espace boutique</h1>
   <div class="row"><input id="pin" type="password" inputmode="numeric" placeholder="Code PIN"><button class="p" id="go">Entrer</button></div>${err?`<p>${esc(err)}</p>`:''}</div>`;
-  $('#go').onclick=()=>{PIN=$('#pin').value;sessionStorage.pin=PIN;admin()};
+  const go=async()=>{const b=$('#go');b.disabled=true;try{const j=await call({a:'login',pin:$('#pin').value,base:location.origin+location.pathname});setSess(j.sess);admin()}catch(e){login(e)}};
+  $('#go').onclick=go;$('#pin').onkeydown=e=>{if(e.key=='Enter')go()};$('#pin').focus();
 }
 let tk=0,stp=Promise.resolve(),LC={};
 async function loadLC(){try{const {list}=await call({a:'list'});LC={};list.forEach(c=>LC[c.id]=c)}catch(e){}}
@@ -107,7 +135,7 @@ function stopScan(){const x=scn;scn=null;if(x)stp=x.stop().then(()=>x.clear()).c
 async function tab(k){
   const my=++tk;stopScan();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==k));
-  try{await ({scan:tScan,cl:tCl,st:tSt,hi:tHi,no:tNo,cf:tCf})[k]()}catch(e){if(my==tk)$('#tab').innerHTML='<div class="box">⚠️ '+esc(e)+'</div>'}
+  try{await ({scan:tScan,cl:tCl,st:tSt,hi:tHi,no:tNo,cf:tCf})[k]()}catch(e){if(my==tk&&$('#tab'))$('#tab').innerHTML='<div class="box">⚠️ '+esc(e)+'</div>'}
 }
 async function tScan(){
   $('#tab').innerHTML=`<div class="box" id="rbox"><div id="rd"></div><div class="row" style="margin-top:8px"><input id="mid" placeholder="Code, téléphone ou nom"><button id="fnd">Chercher</button></div></div><div id="res"></div>`;
@@ -122,13 +150,14 @@ async function startScan(){
     .catch(()=>{if(scn===me)$('#rd').textContent='Caméra indisponible : saisissez le code.'});
 }
 const nd=s=>String(s||'').replace(/\D/g,'');
+const curOf=c=>Math.max(0,(+c.stamps||0)-(+c.reward||0)*G.need),etat=c=>`${curOf(c)}/${G.need}${+c.reward?' · 🎁×'+c.reward:''}`;
 function searchLC(q){const u=q.toUpperCase().replace(/\s/g,''),d=nd(q);if(LC[u])return[LC[u]];const lq=q.toLowerCase();
   return Object.values(LC).filter(c=>{const t=nd(c.tel);return(d.length>=5&&t&&(t.endsWith(d)||d.endsWith(t)))||(/[a-zA-Z\u0600-\u06FF]/.test(q)&&q.length>=2&&String(c.name).toLowerCase().includes(lq))})}
 async function lookup(q){q=String(q).trim();if(!q)return;stopScan();$('#mid').value='';$('#rbox').style.display='none';
   const R=$('#res');delete R.dataset.id;R.innerHTML=`<div class="box">Recherche de « ${esc(q)} »…</div>`;
   let r=searchLC(q);if(!r.length){await loadLC();r=searchLC(q)}
   if(r.length==1)return found(r[0].id);
-  if(r.length>1){R.innerHTML=`<div class="box"><b>${r.length} clients trouvés</b>${r.slice(0,8).map(c=>`<div class="li"><div><b>${esc(c.name)}</b><br><small>${esc(c.tel||'')} · ${c.id} · ${c.stamps}/${G.need}</small></div><button data-i="${c.id}">Choisir</button></div>`).join('')}<div class="row" style="margin-top:10px"><button id="ns">Nouveau scan</button></div></div>`;
+  if(r.length>1){R.innerHTML=`<div class="box"><b>${r.length} clients trouvés</b>${r.slice(0,8).map(c=>`<div class="li"><div><b>${esc(c.name)}</b><br><small>${esc(c.tel||'')} · ${c.id} · ${etat(c)}</small></div><button data-i="${c.id}">Choisir</button></div>`).join('')}<div class="row" style="margin-top:10px"><button id="ns">Nouveau scan</button></div></div>`;
     R.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>found(b.dataset.i));$('#ns').onclick=()=>{R.innerHTML='';startScan()};return}
   if(/^[A-Za-z0-9]{6}$/.test(q))return found(q);
   toast('Aucun client trouvé');R.innerHTML='';startScan()}
@@ -145,19 +174,25 @@ async function found(id,c){
 function show(c,scan){
   const R=$('#res'),keep=R.dataset.id==c.id&&$('#amt')?$('#amt').value:'';R.dataset.id=c.id;
   R.innerHTML=`<div class="box"><b class="serif" style="font-size:22px">${esc(c.name)}</b> <small>${c.id}</small><br><small>${esc(c.tel||'')}${c.since?' · client depuis le '+fd(c.since):''}</small>
-    <p>${c.stamps} / ${G.need} tampons ${c.reward?'· 🎁 récompense disponible'+(G.open?'':' (jusqu\'au '+fd(G.until)+')'):''}</p>
+    <p>Carte en cours : <b>${curOf(c)} / ${G.need}</b>${+c.reward?` · 🎁 <b>${c.reward}</b> carte(s) complète(s)`+(G.open?'':' (jusqu\'au '+fd(G.until)+')'):''}<br><small>${c.stamps} tampon(s) au total</small></p>
     ${G.open?`<div class="row"><input id="amt" type="number" inputmode="decimal" min="0" step="any" placeholder="Montant (DT)" style="max-width:150px"><button class="p" id="st">Ajouter</button><button id="st1">+1 manuel</button></div><small id="pv">Minimum ${G.dtPerStamp} DT = 1 tampon</small>`:'<p>⛔ Programme clôturé : plus de tampons. Seule la récompense en cours reste utilisable.</p>'}
-    ${c.reward?'<div class="row" style="margin-top:8px"><button id="rd2">Valider la récompense</button></div>':''}
+    ${+c.reward||+c.stamps?`<div class="row" style="margin-top:8px">${+c.reward?`<button id="rd2">🎁 Valider une récompense${c.reward>1?' (1 sur '+c.reward+')':''}</button>`:''}${+c.stamps?'<button id="un">− Retirer des tampons</button>':''}</div>`:''}
     ${scan?'<div class="row" style="margin-top:10px"><button id="ns">Nouveau scan</button></div>':''}</div>`;
   const act=async(a,x)=>{R.querySelectorAll('button').forEach(b=>b.disabled=true);
     try{const j=await call({a,id:c.id,...x});LC[c.id]=j.c;toast(j.msg);if(!$('#res'))return;
-      if(scan&&a=='stamp'){delete R.dataset.id;R.innerHTML=`<div class="box">✅ <b>${esc(j.c.name)}</b> — ${esc(j.msg)}<br><small>${j.c.stamps}/${G.need} tampons${j.c.reward?' · 🎁 récompense disponible':''}</small></div>`;startScan()}
+      if(scan&&a=='stamp'){delete R.dataset.id;R.innerHTML=`<div class="box">✅ <b>${esc(j.c.name)}</b> — ${esc(j.msg)}<br><small>Carte en cours ${etat(j.c)}</small></div>`;startScan()}
       else{show(j.c,scan);if(!scan)hist(c.id)}}
     catch(e){toast(e);if($('#res'))R.querySelectorAll('button').forEach(b=>b.disabled=false)}};
-  if(G.open){$('#st').onclick=()=>act('stamp',{amount:$('#amt').value});$('#st1').onclick=()=>act('stamp',{n:1});
+  if(G.open){$('#st').onclick=()=>{const v=$('#amt').value,n=Math.floor((+v||0)/G.dtPerStamp);
+      if(n>=G.need&&!confirm(`${v} DT = ${n} tampons (une récompense complète d'un coup). Confirmer ?`))return;act('stamp',{amount:v})};$('#st1').onclick=()=>act('stamp',{n:1});
     $('#amt').oninput=()=>{const n=Math.floor((+$('#amt').value||0)/G.dtPerStamp);$('#pv').textContent=n?`= ${n} tampon(s)`:`Minimum ${G.dtPerStamp} DT = 1 tampon`};
     if(keep){$('#amt').value=keep;$('#amt').oninput()}}
-  if(c.reward)$('#rd2').onclick=()=>act('redeem');
+  if($('#rd2'))$('#rd2').onclick=()=>act('redeem');
+  if($('#un'))$('#un').onclick=()=>{const v=prompt('Combien de tampons retirer ? (correction d\'une erreur)','1');if(v==null)return;
+    const n=Math.floor(+v);if(!(n>=1&&n<=c.stamps))return toast('Nombre invalide (maximum '+c.stamps+')');
+    const lose=(+c.reward||0)-Math.min(+c.reward||0,Math.floor((c.stamps-n)/G.need));
+    if(!confirm(`Retirer ${n} tampon(s) à ${c.name} ?${lose?`\n⚠️ Cela retire aussi ${lose} carte(s) complète(s).`:''}\nLa correction restera visible dans l'historique.`))return;
+    act('unstamp',{n})};
   if(scan)$('#ns').onclick=()=>{R.innerHTML='';delete R.dataset.id;startScan()};
   if($('#bk')){R.insertAdjacentHTML('beforeend',`<div class="box row"><input id="en" value="${esc(c.name)}"><input id="et" value="${esc(c.tel)}"><button id="es">Modifier</button><button id="ed">Supprimer</button></div>`);
     $('#es').onclick=async()=>{try{await call({a:'edit',id:c.id,name:$('#en').value.trim(),tel:$('#et').value.trim()});delete LC[c.id];toast('Client modifié');tClient(c.id)}catch(e){toast(e)}};
@@ -168,8 +203,9 @@ async function tCl(){
   $('#tab').innerHTML=`<div class="box"><div class="row"><input id="nm" placeholder="Nom"><input id="tl" placeholder="Téléphone" inputmode="tel"><button class="p" id="ad">Créer la carte</button></div><button id="ex" style="margin-top:8px">Exporter les clients (CSV)</button></div>
   <input id="q" placeholder="Rechercher…" style="width:100%;margin-bottom:10px"><div class="box" id="ls">Chargement…</div>`;
   const {list}=await call({a:'list'});if(my!=tk)return;LC={};list.forEach(c=>LC[c.id]=c);
+  const t=c=>{const x=new Date(c.since).getTime();return isNaN(x)?0:x};list.sort((a,b)=>t(b)-t(a));   // clients les plus récents en premier
   const draw=()=>{const q=$('#q').value.toLowerCase();
-    $('#ls').innerHTML=list.filter(c=>(c.name+c.tel+c.id).toLowerCase().includes(q)).map(c=>`<div class="li"><div><b><a href="#" data-d="${c.id}" style="color:inherit">${esc(c.name)}</a></b><br><small>${c.id} · ${c.stamps}/${G.need}${c.reward?' · 🎁':''}</small></div>
+    $('#ls').innerHTML=list.filter(c=>(c.name+c.tel+c.id).toLowerCase().includes(q)).map(c=>`<div class="li"><div><b><a href="#" data-d="${c.id}" style="color:inherit">${esc(c.name)}</a></b><br><small>${c.id} · ${etat(c)}${c.since?' · créé le '+fd(c.since):''}</small></div>
     <div class="row"><button data-l="${c.id}">Lien</button><button data-w="${c.id}">WhatsApp</button></div></div>`).join('')||'Aucun client.';
     document.querySelectorAll('[data-d]').forEach(b=>b.onclick=e=>{e.preventDefault();tClient(b.dataset.d)});
     document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(link(b.dataset.l));toast('Lien copié')});
@@ -177,13 +213,14 @@ async function tCl(){
       open(`https://wa.me/${t}?text=${encodeURIComponent('Bonjour '+c.name+', voici votre carte '+G.cardTitle+' : '+link(c.id))}`)})};
   $('#q').oninput=draw;draw();
   $('#ex').onclick=()=>csv('clients.csv',[['id','nom','tel','tampons','recompense','depuis','dernier passage'],...list.map(c=>[c.id,c.name,c.tel,c.stamps,c.reward?'oui':'non',fd(c.since),fd(c.last)])]);
-  $('#ad').onclick=async()=>{const name=$('#nm').value.trim();if(!name)return toast('Nom requis');await call({a:'add',name,tel:$('#tl').value});toast('Carte créée');tCl()};
+  $('#ad').onclick=async()=>{const name=$('#nm').value.trim();if(!name)return toast('Nom requis');const b=$('#ad');b.disabled=true;
+    try{await call({a:'add',name,tel:$('#tl').value.trim()});toast('Carte créée');tCl()}catch(e){toast(e);b.disabled=false}};
 }
 const link=id=>location.origin+location.pathname+'?c='+id;
 const hT=(h,n)=>h.length?`<table>${h.map(r=>`<tr><td>${new Date(r.d).toLocaleString('fr-FR')}</td>${n?`<td>${esc(r.n)}</td>`:''}<td>${esc(r.a)}</td><td>${esc(r.t)}</td></tr>`).join('')}</table>`:'Aucun mouvement.';
 async function tHi(id=''){
   const my=tk;
-  $('#tab').innerHTML=`<div class="box row"><select id="hc"><option value="">Tous les clients</option></select><select id="ha"><option value="">Toutes les actions</option><option>tampon</option><option>récompense</option><option>création</option><option>modification</option></select><button id="hx">Exporter CSV</button></div><div class="box" id="hh">Chargement…</div>`;
+  $('#tab').innerHTML=`<div class="box row"><select id="hc"><option value="">Tous les clients</option></select><select id="ha"><option value="">Toutes les actions</option><option>tampon</option><option value="tampon -">retrait de tampons</option><option>récompense</option><option>création</option><option>modification</option></select><button id="hx">Exporter CSV</button></div><div class="box" id="hh">Chargement…</div>`;
   const [{list},{h}]=await Promise.all([call({a:'list'}),call({a:'hist',id})]);if(my!=tk)return;
   $('#hc').innerHTML+=list.map(c=>`<option value="${c.id}">${esc(c.name)} (${c.id})</option>`).join('');$('#hc').value=id;
   let cur=h;const draw=()=>{const a=$('#ha').value;cur=h.filter(r=>!a||String(r.a).includes(a));$('#hh').innerHTML=hT(cur,!id)};
@@ -207,26 +244,39 @@ async function tNo(){
   $('#tab').innerHTML=`<div class="box"><b>Appareils enregistrés</b><p id="pi">Chargement…</p></div>
   <div class="box"><b>Envoyer un message</b><div class="f"><select id="sto"><option value="all">Tous les clients</option>${opts()}</select><input id="st_t" placeholder="Titre"><textarea id="st_b" rows="3" placeholder="Message (ex : Nouvelle collection en boutique !)"></textarea></div><button class="p" id="snd">Envoyer</button></div>
   <div class="box"><b>Notifications automatiques</b><div class="f"><label><input type="checkbox" id="n_on" ${p.on?'checked':''}> Activer les notifications automatiques</label></div>
-  <p><small>Variables : {nom} {tampons} {need} {restant} {recompense} {date}</small></p>
+  <p><small>Variables : {nom} {tampons} (carte en cours) {need} {restant} {cartes} (cartes complètes) {recompense} {date}</small></p>
   ${blk('stamp','À chaque ajout de tampons')}${blk('reward','Quand la récompense est débloquée')}${blk('inactive','Rappel si le client ne vient plus après…',1)}${blk('expiring','Rappel avant expiration de la récompense, dans…',1)}
   <div class="row"><div class="f"><label>Délai minimum entre 2 rappels (jours)</label><input id="n_rep" type="number" min="1" value="${p.repeat}"></div><div class="f"><label>Heure d'envoi des rappels</label><input id="n_hour" type="number" min="0" max="23" value="${p.hour}"></div></div>
-  <button class="p" id="nsv">Enregistrer</button></div>`;
+  <button class="p" id="nsv">Enregistrer</button></div>
+  <div class="box"><b>Vérifier les rappels automatiques</b><p id="tg"></p>
+  <div class="row"><button id="rpv">Vérifier maintenant (sans envoyer)</button><button id="rps">Envoyer les rappels maintenant</button></div><div id="rpo" style="margin-top:10px;font-size:14px"></div></div>
+  <div class="box"><div class="row" style="justify-content:space-between"><b>Notifications envoyées</b><button id="nrf">Actualiser</button></div><div id="nlist" style="margin-top:8px">Chargement…</div></div>`;
   $('#snd').onclick=async()=>{const b=$('#snd');b.disabled=true;try{const r=await call({a:'send',to:$('#sto').value,title:$('#st_t').value.trim(),body:$('#st_b').value.trim()});toast(r.n?`Envoyé : ${r.ok}/${r.n} appareil(s)`:'Enregistré dans la cloche des clients (aucun appareil enregistré)')}catch(e){toast(e)}b.disabled=false};
-  $('#nsv').onclick=async()=>{const q={on:$('#n_on').checked,repeat:+$('#n_rep').value||14,hour:+$('#n_hour').value};
+  $('#nsv').onclick=async()=>{const hv=$('#n_hour').value,q={on:$('#n_on').checked,repeat:+$('#n_rep').value||14,hour:hv===''?10:Math.min(23,Math.max(0,Math.floor(+hv)||0))};
     K.forEach(k=>{q[k]={on:$('#n_'+k).checked,t:$('#t_'+k).value,b:$('#b_'+k).value};if($('#d_'+k))q[k].days=+$('#d_'+k).value||1});
-    try{await call({a:'save',cfg:{push:q}});toast('Notifications enregistrées')}catch(e){toast(e)}};
+    try{const r=await call({a:'save',cfg:{push:q}});toast(r.warn||'Notifications enregistrées');tNo()}catch(e){toast(e)}};
+  const rr=dry=>async()=>{if(!dry&&!confirm('Envoyer maintenant les rappels aux clients concernés ?'))return;const o=$('#rpo');o.textContent='Vérification…';
+    try{const {res,trig}=await call({a:'rappels',dry});o.innerHTML=!res.on?'⚠️ Les notifications automatiques sont désactivées (cochez « Activer » puis Enregistrer).':
+      `<b>${res.clients}</b> client(s) · <b>${res.avecAppareil}</b> avec notifications activées · <b>${dry?res.aEnvoyer:res.envoyes}</b> ${dry?'à notifier':'rappel(s) envoyé(s)'}${res.erreur?'<br>⚠️ '+esc(res.erreur):''}<ul style="padding-left:18px;margin:8px 0">${res.detail.map(x=>'<li>'+esc(x)+'</li>').join('')||'<li>Aucun client n’a activé les notifications.</li>'}</ul>`}catch(e){o.textContent='⚠️ '+e}};
+  $('#rpv').onclick=rr(true);$('#rps').onclick=rr(false);
+  const TL={message:'Message',stamp:'Tampon',reward:'Récompense',inactive:'Rappel inactivité',expiring:'Rappel expiration'};
+  const nl=async()=>{const o=$('#nlist');try{const {n}=await call({a:'notifs'});if(my!=tk)return;
+    o.innerHTML=n.length?n.map(x=>`<div class="ni"><b>${esc(x.t)}</b><p>${esc(x.b)}</p><small>${fdt(x.d)} · ${esc(x.to)} · ${TL[x.type]||esc(x.type)}${x.info?' · '+esc(x.info):''}</small></div>`).join(''):'Aucune notification envoyée pour le moment.'}catch(e){o.textContent='⚠️ '+e}};
+  nl();$('#nrf').onclick=nl;
   try{const [{info}]=await Promise.all([call({a:'pushinfo'}),Object.keys(LC).length?0:loadLC()]);if(my!=tk)return;
     $('#pi').innerHTML=`${info.devices} appareil(s) · ${info.clients} client(s)${info.key?'':'<br>⚠️ Clé Firebase absente : ajoutez la propriété FCM_SA dans Apps Script.'}`;
+    $('#tg').innerHTML=p.on?(info.trig===true?`✅ Rappels planifiés chaque jour vers ${p.hour} h.`:info.trig===false?'❌ Rappels <b>non planifiés</b> : cliquez sur « Enregistrer » ci-dessus (après avoir exécuté « autoriser » dans Apps Script).':'⚠️ Autorisation manquante : exécutez la fonction « autoriser » dans Apps Script.'):'Notifications automatiques désactivées.';
     const s=$('#sto'),v=s.value;s.innerHTML='<option value="all">Tous les clients</option>'+opts();s.value=v}catch(e){if(my==tk)$('#pi').textContent='⚠️ '+e}
 }
-const THEMES=[['Prune rosé','#d9a3b5','#2a1b2e','#6b3f5e'],['Nuit & or','#d4af6a','#14161f','#2b2f45'],['Bordeaux','#e8b4a0','#3b0f1c','#7a2335'],['Émeraude','#bfe3cf','#0f2a24','#25594c'],['Bleu nuit','#a9c4f5','#0e1b3d','#2f4a8a'],['Blush','#7a3b4e','#f3d6d9','#d99aa8']];
+const THEMES=[['Prune rosé','#d9a3b5','#2a1b2e','#6b3f5e'],['Nuit & or','#d4af6a','#14161f','#2b2f45'],['Bordeaux','#e8b4a0','#3b0f1c','#7a2335'],['Émeraude','#bfe3cf','#0f2a24','#25594c'],['Bleu nuit','#a9c4f5','#0e1b3d','#2f4a8a'],['Blush','#7a3b4e','#f3d6d9','#d99aa8'],['Noël ❄','#f3d38a','#5c0a14','#a3182b','snow','❄']];
 const FT=[['link','Linktree (lien)'],['fb','Facebook (lien ou nom)'],['ig','Instagram (@nom ou lien)'],['tel','Téléphone'],['addr','Adresse'],['rules','Règlement']];
 let lg='';
 function tCf(){
   lg=G.logo||'';const ft=G.foot||{};
   const F=[['shop','Nom de la boutique'],['appName','Nom de l\'app sur l\'écran d\'accueil (vide = nom de la boutique)'],['cardTitle','Titre de la carte'],['need','Tampons pour une récompense','number'],['reward','Récompense'],
-  ['mode','Après utilisation','select'],['icon','Icône du tampon'],['accent','Couleur d\'accent','color'],['bg1','Fond de carte (début)','color'],['bg2','Fond de carte (fin)','color'],['pin','Nouveau PIN (vide = inchangé)','password']];
-  $('#tab').innerHTML=`<div class="box"><b>Thèmes prêts</b><div class="row" style="margin:8px 0 14px">${THEMES.map((t,i)=>`<button data-th="${i}" style="background:linear-gradient(135deg,${t[2]},${t[3]});color:${t[1]};border:0">${t[0]}</button>`).join('')}</div>
+  ['mode','Après utilisation','select'],['icon','Icône du tampon'],['accent','Couleur d\'accent','color'],['bg1','Fond de carte (début)','color'],['bg2','Fond de carte (fin)','color'],['pin','Nouveau PIN : 6 caractères minimum (vide = inchangé)','password']];
+  $('#tab').innerHTML=`<div class="box"><b>Thèmes prêts</b><div class="row" style="margin:8px 0 14px">${THEMES.map((t,i)=>`<button class="th${t[1]==G.accent&&t[2]==G.bg1&&t[3]==G.bg2?' sel':''}" data-th="${i}" style="background:linear-gradient(135deg,${t[2]},${t[3]});color:${t[1]};border:0">${t[0]}</button>`).join('')}</div>
+  <div class="f"><label><input type="checkbox" id="c_deco" ${G.deco=='snow'?'checked':''}> Neige ❄ sur la carte (décor de Noël)</label></div>
   ${F.map(([k,l,t])=>`<div class="f"><label>${l}</label>${t=='select'?`<select id="c_${k}"><option value="carry">Garder l'excédent de tampons</option><option value="zero">Remettre à zéro</option></select>`:`<input id="c_${k}" type="${t||'text'}" value="${k=='pin'?'':esc(G[k])}">`}</div>`).join('')}</div>
   <div class="box"><b>Programme</b>
   <div class="f"><label>DT d'achat pour 1 tampon</label><input id="c_dtPerStamp" type="number" min="1" value="${esc(G.dtPerStamp)}"></div>
@@ -239,17 +289,31 @@ function tCf(){
   <div class="f"><label>Position sur la carte</label><select id="c_logoPos"><option value="left">À côté du nom</option><option value="top">Au-dessus, centré</option></select></div></div>
   <div class="box"><b>Pied de page de la carte</b><p><small>Cochez ce qui doit s'afficher chez le client.</small></p>
   ${FT.map(([k,l])=>`<div class="f"><label><input type="checkbox" id="s_${k}" ${ft[k]&&ft[k].on?'checked':''}> ${l}</label>${k=='rules'?`<textarea id="f_${k}" rows="4">${esc(ft[k]&&ft[k].v)}</textarea>`:`<input id="f_${k}" value="${esc(ft[k]&&ft[k].v)}">`}</div>`).join('')}</div>
-  <button class="p" id="sv">Enregistrer</button>`;
+  <button class="p" id="sv">Enregistrer</button>
+  <div class="box" style="margin-top:18px"><b>Cet appareil</b><p><small>Le dashboard reste connecté sur cet appareil. Changer le PIN déconnecte tous les autres appareils.</small></p><button id="lo">Se déconnecter</button></div>
+  <div class="box" style="border-color:#c33;margin-top:18px"><b>Remise à zéro (après les tests)</b><p><small>Efface les statistiques et l'historique (et les notifications). Les clients et les réglages restent, sauf si vous choisissez « Tout effacer ».</small></p>
+  <div class="row"><button id="rz1">Effacer historique et stats</button><button id="rz2" style="border-color:#c33">Tout effacer (clients inclus)</button></div></div>`;
   $('#c_mode').value=G.mode;$('#c_logoPos').value=G.logoPos||'left';
+  const rz=(scope,msg)=>async()=>{if(prompt(msg+'\n\nTapez EFFACER pour confirmer :')!=='EFFACER')return;
+    try{await call({a:'reset',scope});LC={};loadLC();toast('Remise à zéro effectuée')}catch(e){toast(e)}};
+  $('#rz1').onclick=rz('history','Effacer tout l’historique, les statistiques et les notifications ?');
+  $('#rz2').onclick=rz('all','Effacer TOUT : clients, cartes, historique, statistiques, notifications et appareils enregistrés ?');
+  $('#lo').onclick=async()=>{try{await call({a:'logout'})}catch(e){}setSess('');login()};
   const lp=()=>$('#lgp').innerHTML=lg?`<img src="${lg}" alt="" style="width:64px;height:64px;border-radius:12px;object-fit:cover">`:'';lp();
   document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{const t=THEMES[b.dataset.th],s=document.documentElement.style;
-    $('#c_accent').value=t[1];$('#c_bg1').value=t[2];$('#c_bg2').value=t[3];s.setProperty('--a',t[1]);s.setProperty('--b1',t[2]);s.setProperty('--b2',t[3])});
+    $('#c_accent').value=t[1];$('#c_bg1').value=t[2];$('#c_bg2').value=t[3];s.setProperty('--a',t[1]);s.setProperty('--b1',t[2]);s.setProperty('--b2',t[3]);
+    $('#c_deco').checked=t[4]=='snow';const ic=$('#c_icon');if(t[5])ic.value=t[5];else if(ic.value=='❄')ic.value='♥';
+    document.querySelectorAll('[data-th]').forEach(x=>x.classList.toggle('sel',x==b));toast('Thème « '+t[0]+' » : cliquez sur Enregistrer pour l\'appliquer')});
   $('#lgf').onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{const k=120/Math.max(im.width,im.height,120),c=document.createElement('canvas');
-    c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);lg=c.toDataURL('image/png');lp()};im.src=URL.createObjectURL(f)};
+    let r='';for(const sz of [120,100,80,64]){const k2=sz/Math.max(im.width,im.height,sz);c.width=Math.round(im.width*k2);c.height=Math.round(im.height*k2);
+      const x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);r=c.toDataURL('image/png');if(r.length<40000)break}
+    if(r.length>=40000){const x=c.getContext('2d');x.globalCompositeOperation='destination-over';x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);r=c.toDataURL('image/jpeg',.85)}
+    lg=r;lp()};im.src=URL.createObjectURL(f)};
   $('#lgx').onclick=()=>{lg='';lp()};
   $('#sv').onclick=async()=>{const c={};F.forEach(([k,,t])=>{let v=$('#c_'+k).value;if(t=='number')v=+v;if(k=='pin'&&!v)return;c[k]=v});
-    c.logo=lg;c.logoPos=$('#c_logoPos').value;c.dtPerStamp=+$('#c_dtPerStamp').value||10;c.endDate=$('#c_endDate').value;c.graceDays=+$('#c_graceDays').value||0;c.closed=$('#c_closed').checked;c.closedTitle=$('#c_closedTitle').value;c.closedMsg=$('#c_closedMsg').value;c.foot={};FT.forEach(([k])=>c.foot[k]={v:$('#f_'+k).value.trim(),on:$('#s_'+k).checked});
-    try{await call({a:'save',cfg:c});if(c.pin){PIN=c.pin;sessionStorage.pin=PIN}toast('Réglages enregistrés')}catch(e){toast(e)}};
+    c.logo=lg;c.logoPos=$('#c_logoPos').value;c.dtPerStamp=+$('#c_dtPerStamp').value||10;c.endDate=$('#c_endDate').value;c.graceDays=+$('#c_graceDays').value||0;c.closed=$('#c_closed').checked;c.deco=$('#c_deco').checked?'snow':'';c.closedTitle=$('#c_closedTitle').value;c.closedMsg=$('#c_closedMsg').value;c.foot={};FT.forEach(([k])=>c.foot[k]={v:$('#f_'+k).value.trim(),on:$('#s_'+k).checked});
+    if(c.pin&&c.pin.length<6)return toast('Le PIN doit contenir au moins 6 caractères');
+    try{const r=await call({a:'save',cfg:c});if(r.sess)setSess(r.sess);toast(c.pin?'Réglages enregistrés · nouveau PIN actif':'Réglages enregistrés');tCf()}catch(e){toast(e)}};
 }
 async function tSt(){
   const my=tk;
@@ -285,7 +349,6 @@ function initPush(id,force){
       const reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,r)=>setTimeout(()=>r(new Error('service worker non actif après 10 s')),10000))]);plog('service worker',reg.scope);
       const m=firebase.messaging(),t=await m.getToken({vapidKey:VAPID,serviceWorkerRegistration:reg});plog('jeton',t?t.slice(0,16)+'…':'vide');
       if(t&&(localStorage['tk_'+id]!=t||Date.now()-(+localStorage['tt_'+id]||0)>6048e5)){await call({a:'token',id,token:t});localStorage['tk_'+id]=t;localStorage['tt_'+id]=Date.now();plog('enregistré sur le serveur','oui')}else plog('serveur','déjà enregistré');
-      m.onMessage(p=>{const n=p.notification||{};toast((n.title||'')+' — '+(n.body||''),6000);try{reg.showNotification(n.title||'',{body:n.body||'',data:{own:1,link:location.href}})}catch(e){}dispatchEvent(new Event('pushin'))})
     }catch(e){plog('ERREUR',((e&&e.code)||'')+' '+((e&&e.message)||e))}};
   const listen=()=>addEventListener('click',()=>go(),{once:true,passive:true});
   if(force||Notification.permission=='granted')go();else listen();
@@ -306,20 +369,13 @@ function insBind(){const a=$('#ia'),i=$('#ii');if(!a)return;
   i.onclick=()=>sheet('iPhone',['Ouvrez cette page dans Safari','Touchez le bouton Partager ⬆️ (en bas de l\'écran)','Choisissez « Sur l\'écran d\'accueil »','Touchez Ajouter, puis ouvrez la carte depuis l\'icône'],navigator.share?()=>navigator.share({title:document.title,url:location.href}).catch(()=>{}):null)}
 let bk='';
 async function brand(g){
-  const nm=g.appName||g.shop,k=[nm,g.logo,g.icon,g.accent,g.bg1,g.bg2].join('|');if(k==bk)return;bk=k;
+  const nm=g.appName||g.shop,k=[nm,g.bg1].join('|');if(k==bk)return;bk=k;
   document.title=nm;{let t=document.querySelector('meta[name=apple-mobile-web-app-title]');if(!t){t=document.createElement('meta');t.name='apple-mobile-web-app-title';document.head.appendChild(t)}t.content=nm}const tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=g.bg1;
-  const ic=(n,pad)=>new Promise(ok=>{const c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d'),end=()=>ok(c.toDataURL());
-    const txt=()=>{const gr=x.createLinearGradient(0,0,n,n);gr.addColorStop(0,g.bg1);gr.addColorStop(1,g.bg2);x.fillStyle=gr;x.fillRect(0,0,n,n);x.fillStyle=g.accent;x.font=`${n*.5}px serif`;x.textAlign='center';x.textBaseline='middle';x.fillText(g.icon,n/2,n/2);end()};
-    if(!g.logo)return txt();
-    const im=new Image();im.onload=()=>{const t=document.createElement('canvas');t.width=t.height=16;const y=t.getContext('2d');y.drawImage(im,0,0,16,16);
-      const d=y.getImageData(0,0,16,16).data;let sm=0,w=0;for(let i=0;i<d.length;i+=4){const al=d[i+3]/255;sm+=(.299*d[i]+.587*d[i+1]+.114*d[i+2])*al;w+=al}
-      x.fillStyle=w&&sm/w>150?'#1b1b1f':'#ffffff';x.fillRect(0,0,n,n);
-      const m=n*pad,r=Math.min(m/im.width,m/im.height),W=im.width*r,H=im.height*r;x.drawImage(im,(n-W)/2,(n-H)/2,W,H);end()};
-    im.onerror=txt;im.src=g.logo});
   const set=(rel,href,type)=>{let l=document.querySelector(`link[rel="${rel}"]`);if(!l){l=document.createElement('link');l.rel=rel;document.head.appendChild(l)}l.href=href;if(type)l.type=type};
-  const [f,a,i1,i2]=await Promise.all([ic(64,.84),ic(180,.62),ic(192,.62),ic(512,.62)]);
+  // Icônes dédiées à la carte fidélité (dossier icons/ sur GitHub), différentes de celles du site web
+  const U=x=>new URL('icons/'+x,location.href).href,f=U('favicon-64.png'),a=U('apple-touch-icon.png'),i1=U('icon-192.png'),i2=U('icon-512.png');
   set('icon',f,'image/png');set('apple-touch-icon',a);
-  if(/Android/i.test(navigator.userAgent)&&window.caches){try{const c=await caches.open('dyn');  // manifeste Android : mêmes icônes (logo du dashboard sur fond noir/blanc) servies par le service worker
+  if(/Android/i.test(navigator.userAgent)&&window.caches){try{const c=await caches.open('dyn');  // manifeste Android (nom + icônes fidélité) servi par le service worker
     await c.put(new URL('manifest.json',location.href).href,new Response(JSON.stringify({name:nm,short_name:nm,id:'./?src=app',start_url:'./?src=app',scope:'./',display:'standalone',orientation:'portrait',background_color:g.bg1,theme_color:g.bg1,
       icons:[{src:i1,sizes:'192x192',type:'image/png',purpose:'any'},{src:i2,sizes:'512x512',type:'image/png',purpose:'any maskable'}]}),{headers:{'content-type':'application/manifest+json'}}))}catch(e){}}
   if(!/Android/i.test(navigator.userAgent)&&(new URLSearchParams(location.search).has('c')||new URLSearchParams(location.search).get('src')=='app'))set('manifest',URL.createObjectURL(new Blob([JSON.stringify({name:nm,short_name:nm,start_url:location.href,display:'standalone',background_color:g.bg1,theme_color:g.bg1,icons:[{src:i1,sizes:'192x192',type:'image/png'},{src:i2,sizes:'512x512',type:'image/png'}]})],{type:'application/manifest+json'})));
@@ -327,6 +383,7 @@ async function brand(g){
 /* ---------- Routage ---------- */
 const qp=new URLSearchParams(location.search);let cid=qp.get('c');const fromApp=qp.get('src')=='app';
 if(!cid&&fromApp){try{cid=localStorage.lastCard||''}catch(e){}}
-if(cid&&'serviceWorker' in navigator)navigator.serviceWorker.register('firebase-messaging-sw.js').catch(()=>{});
+if(cid&&'serviceWorker' in navigator){navigator.serviceWorker.register('firebase-messaging-sw.js').catch(()=>{});
+  navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.t=='push'){if(e.data.title)toast(e.data.title+(e.data.body?' — '+e.data.body:''),6000);dispatchEvent(new Event('pushin'))}})}
 if(cid)showCard(cid);else if(fromApp)app.innerHTML='<div class="wrap" style="text-align:center;margin-top:20vh"><p>Ouvrez d’abord le lien de votre carte, puis réinstallez-la.</p></div>';else admin();
 </script></body></html>

@@ -10,8 +10,11 @@ self.addEventListener('fetch',e=>{
 self.addEventListener('push',e=>{
   let p={};try{p=e.data?e.data.json():{}}catch(x){}
   const d=p.data||{},n=p.notification||{};
-  e.waitUntil(self.registration.showNotification(d.title||n.title||'Notification',{
-    body:d.body||n.body||'',data:{link:d.link||(p.fcmOptions&&p.fcmOptions.link)||''}}));
+  const title=d.title||n.title||'Notification',body=d.body||n.body||'';
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(title,{body,data:{link:d.link||(p.fcmOptions&&p.fcmOptions.link)||''}}),
+    // la carte ouverte se met à jour tout de suite (nouveaux tampons, cloche)
+    clients.matchAll({type:'window',includeUncontrolled:true}).then(l=>l.forEach(c=>c.postMessage({t:'push',title,body}))).catch(()=>{})]));
 });
 self.addEventListener('notificationclick',e=>{
   e.notification.close();
